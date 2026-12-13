@@ -20,19 +20,32 @@ def load_data(red_path: str, white_path: str) -> pd.DataFrame:
 
     Note: Don't forget to add the 'type' characteristic
     """
-    # TODO: your code
-    data = None
+    red_df = pd.read_csv(red_path, sep=None, engine='python')
+    white_df = pd.read_csv(white_path, sep=None, engine='python')
 
+    red_df['type'] = 'red'
+    white_df['type'] = 'white'
+
+    data = pd.concat([red_df, white_df], ignore_index=True).dropna()
     return data
 
 
 def remove_outliers(df: pd.DataFrame, features: pd.Index) -> pd.DataFrame:
     """Removing outliers from the dataset using the IQR method."""
     df_clean = df.copy()
+    cols = features.columns if isinstance(features, pd.DataFrame) else list(features)
 
-    # TODO: your code
+    mask = pd.Series(True, index=df_clean.index)
+    for col in cols:
+        if col in df_clean.columns and pd.api.types.is_numeric_dtype(df_clean[col]):
+            q1 = df_clean[col].quantile(0.25)
+            q3 = df_clean[col].quantile(0.75)
+            iqr = q3 - q1
+            lower = q1 - 1.5 * iqr
+            upper = q3 + 1.5 * iqr
+            mask &= (df_clean[col] >= lower) & (df_clean[col] <= upper)
 
-    return df_clean
+    return df_clean[mask].reset_index(drop=True)
 
 
 def scale_features(
@@ -40,9 +53,9 @@ def scale_features(
     X_test: pd.DataFrame
 ) -> tuple[np.ndarray, np.ndarray]:
     """Standardization of features."""
-    # TODO: your code
-    X_train_scaled = None
-    X_test_scaled = None
+    scaler = StandardScaler()
+    X_train_scaled = scaler.fit_transform(X_train)
+    X_test_scaled = scaler.transform(X_test)
 
     return X_train_scaled, X_test_scaled
 
@@ -54,8 +67,9 @@ def encode_categorical_variables(data: pd.DataFrame) -> pd.DataFrame:
     This time you need to use LabelEncoder
     """
     data_encoded = data.copy()
-
-    # TODO: your code
+    if 'type' in data_encoded.columns:
+        encoder = LabelEncoder()
+        data_encoded['type'] = encoder.fit_transform(data_encoded['type'])
 
     return data_encoded
 
@@ -63,10 +77,9 @@ def encode_categorical_variables(data: pd.DataFrame) -> pd.DataFrame:
 def prepare_regression_data(
         data: pd.DataFrame) -> tuple[pd.DataFrame, pd.Series]:
     """Preparing data for the regression task."""
-    # TODO: your code
-
-    X = None
-    y = None
+    drop_cols = [c for c in ['quality', 'type'] if c in data.columns]
+    X = data.drop(columns=drop_cols)
+    y = data['quality']
 
     return X, y
 
@@ -77,9 +90,14 @@ def build_regression_model(input_dim: int) -> keras.Model:
     
     Use `keras.layers.Input` and `keras.layers.Dense`.
     """
-    model = keras.Sequential()
-
-    # TODO: your code
+    model = keras.Sequential([
+        keras.layers.Input(shape=(input_dim,)),
+        keras.layers.Dense(64, activation='relu'),
+        keras.layers.Dense(32, activation='relu'),
+        keras.layers.Dense(16, activation='relu'),
+        keras.layers.Dense(1),
+    ])
+    model.compile(loss='mean_squared_error', optimizer='adam', metrics=['mse'])
 
     return model
 
@@ -90,9 +108,14 @@ def train_regression_model(model: keras.Model,
                            epochs: int = 50,
                            batch_size: int = 32) -> keras.callbacks.History:
     """Training the neural network regressor."""
-    # TODO: your code
-
-    history = None
+    history = model.fit(
+        X_train,
+        y_train,
+        epochs=epochs,
+        batch_size=batch_size,
+        validation_split=0.2,
+        verbose=1,
+    )
 
     return history
 
@@ -101,27 +124,34 @@ def evaluate_regression_model(
         model: keras.Model, X_test: pd.DataFrame,
         y_test: pd.Series) -> dict[str, float | np.ndarray]:
     """Evaluating the neural network regressor."""
-    # TODO: your code
+    y_pred = model.predict(X_test).flatten()
+    mse = float(mean_squared_error(y_test, y_pred))
+    r2 = float(r2_score(y_test, y_pred))
 
-    # Model evaluation
-    results = {'MSE': 0.0, 'R2': 0.0}
+    results = {'MSE': mse, 'R2': r2}
 
     return results
 
 
 def prepare_classification_data(
-        data: pd.DataFrame) -> tuple[pd.DataFrame, pd.Series]:
+        data: pd.DataFrame) -> tuple[pd.DataFrame, np.ndarray]:
     """
     Preparing data for the classification task.
     
     Use keras.utils.to_categorical to convert labels
     into a one-hot encoded vector.
     """
-    # Categorization of quality ratings
-    # TODO: your code
+    df_clf = data.copy()
+    labels = np.where(
+        df_clf['quality'] <= 5,
+        0,
+        np.where(df_clf['quality'] <= 7, 1, 2),
+    )
+    df_clf['quality_category'] = labels
 
-    X = None
-    y = None
+    drop_cols = [c for c in ['quality', 'quality_category', 'type'] if c in df_clf.columns]
+    X = df_clf.drop(columns=drop_cols)
+    y = keras.utils.to_categorical(labels, num_classes=3)
 
     return X, y
 
@@ -133,9 +163,18 @@ def build_classification_model(input_dim: int,
     
     Use `keras.layers.Input` and `keras.layers.Dense`.
     """
-    model = keras.Sequential()
-
-    # TODO: your code
+    model = keras.Sequential([
+        keras.layers.Input(shape=(input_dim,)),
+        keras.layers.Dense(64, activation='relu'),
+        keras.layers.Dense(32, activation='relu'),
+        keras.layers.Dense(16, activation='relu'),
+        keras.layers.Dense(num_classes, activation='softmax'),
+    ])
+    model.compile(
+        loss='categorical_crossentropy',
+        optimizer='adam',
+        metrics=['accuracy'],
+    )
 
     return model
 
@@ -146,9 +185,14 @@ def train_classification_model(model,
                                epochs=50,
                                batch_size=32) -> keras.callbacks.History:
     """Training the neural network classifier."""
-    # TODO: your code
-
-    history = None
+    history = model.fit(
+        X_train,
+        y_train,
+        epochs=epochs,
+        batch_size=batch_size,
+        validation_split=0.2,
+        verbose=1,
+    )
 
     return history
 
@@ -157,10 +201,14 @@ def evaluate_classification_model(
         model: keras.Model, X_test: pd.DataFrame,
         y_test: pd.Series) -> dict[str, float | str | dict]:
     """Evaluating the neural network classifier."""
-    # TODO: your code
+    y_pred_probs = model.predict(X_test)
+    y_pred_classes = np.argmax(y_pred_probs, axis=1)
+    y_true_classes = np.argmax(np.asarray(y_test), axis=1)
 
-    # Model evaluation
-    results = {'report': "", 'accuracy': 0.0}
+    acc = float(accuracy_score(y_true_classes, y_pred_classes))
+    report = classification_report(y_true_classes, y_pred_classes, zero_division=0)
+
+    results = {'report': report, 'accuracy': acc}
     return results
 
 
